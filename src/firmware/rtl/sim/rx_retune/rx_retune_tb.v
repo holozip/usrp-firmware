@@ -74,10 +74,10 @@ module rx_retune_tb;
          while (!result_valid) @(negedge clk);
          if (writes != expected_writes ||
              (expected_writes != 0 && (first_word !== expected_first || last_word !== expected_last)))
-           $fatal(1, "unexpected SPI sequence (%h, %h, %d)", first_word, last_word, writes);
+           $fatal(1, "unexpected SPI sequence for %h (%h, %h, %d), result %h", request, first_word, last_word, writes, result);
          if (result[31:25] !== request[31:25] || result[24] !== expected_failure)
            $fatal(1, "unexpected tagged status: %h", result);
-         if (request[24:20] == 5'h10 && result[15:0] < 5000)
+         if ((request[24:20] == 5'h10 || request[24:20] == 5'h16) && result[15:0] < 5000)
            $fatal(1, "PLL read completed before the guard time");
       end
    endtask
@@ -135,6 +135,9 @@ module rx_retune_tb;
       stage_full_profile();
       run(32'h0b200007, 1, 24'h825c70, 24'h025e00, 81, 0);
       run(32'h0d000007, 1, 24'h825ae1, 24'h024700, 2, 0);
+      stage_full_profile();
+      // One host command refills, verifies all 16 bytes, recalls, and checks lock.
+      run(32'h11600007, 1, 24'h825c70, 24'h024700, 83, 0);
       stage_full_profile();
       run(32'h0f200000, 0, 24'h825c00, 24'h025e00, 81, 1);
       // Polling is opt-in. A stock trigger still goes through SPI on reset.

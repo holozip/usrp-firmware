@@ -17,7 +17,7 @@ module rx_retune
    reg calibration_polling;
    reg [23:0] calibration_cycles;
    reg [6:0] tag;
-   reg recall, checking_lock, refill, load_failed;
+   reg recall, checking_lock, refill, refill_then_recall, load_failed;
    reg [2:0] slot, stage;
    reg [3:0] index;
    reg [15:0] uploaded;
@@ -72,7 +72,8 @@ module rx_retune
               end else begin
                  tag <= command[31:25];
                  recall <= command[24:20] == 5'h10;
-                 refill <= command[24:20] == 5'h12;
+                 refill <= command[24:20] == 5'h12 || command[24:20] == 5'h16;
+                 refill_then_recall <= command[24:20] == 5'h16;
                  load_failed <= 0;
                  slot <= command[2:0];
                  stage <= ADDRESS;
@@ -80,16 +81,17 @@ module rx_retune
                  case (command[24:20])
                    5'h10: word <= {16'h825a, command[2:0], 4'b0, 1'b1};
                    5'h12: word <= {16'h825c, 1'b0, command[2:0], 4'b0};
+                   5'h16: word <= {16'h825c, 1'b0, command[2:0], 4'b0};
                    default: word <= command[23:0];
                  endcase
                  polls <= 0;
                  checking_lock <= 0;
                  cycles <= 0;
-                 if (command[24:20] == 5'h12 && !(&uploaded)) begin
+                 if ((command[24:20] == 5'h12 || command[24:20] == 5'h16) && !(&uploaded)) begin
                     result <= {command[31:25], 1'b1, 24'b0};
                     state <= RESULT;
                  end else begin
-                    if (command[24:20] == 5'h12) uploaded <= 0;
+                    if (command[24:20] == 5'h12 || command[24:20] == 5'h16) uploaded <= 0;
                     state <= DIVIDER;
                  end
               end
@@ -129,8 +131,19 @@ module rx_retune
                    READ: begin
                       if (spi_readback != profile[index]) load_failed <= 1;
                       if (index == 15) begin
-                         result <= {tag, (load_failed || spi_readback != profile[index]), index, 4'b0, cycles};
-                         state <= RESULT;
+                         if (load_failed || spi_readback != profile[index] || !refill_then_recall) begin
+                            result <= {tag, (load_failed || spi_readback != profile[index]), index, 4'b0, cycles};
+                            state <= RESULT;
+                         end else begin
+                            // Combined command preserves byte-for-byte refill verification,
+                            // then recalls the verified slot without a host round trip.
+                            refill <= 0;
+                            recall <= 1;
+                            checking_lock <= 0;
+                            polls <= 0;
+                            word <= {16'h825a, slot, 4'b0, 1'b1};
+                            state <= TRANSFER;
+                         end
                       end else begin
                          index <= index + 1'b1;
                          word <= {16'h825c, 1'b0, slot, (index + 4'b1)};
