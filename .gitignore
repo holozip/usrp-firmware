@@ -1,0 +1,8 @@
+/build/
+/src/firmware/B210_Project_Firmwire.*/
+/src/firmware/.Xil/
+/src/firmware/**/*.jou
+/src/firmware/**/*.log
+/src/firmware/**/*.str
+/src/firmware/**/*.wdf
+/src/firmware/**/*.wpc
